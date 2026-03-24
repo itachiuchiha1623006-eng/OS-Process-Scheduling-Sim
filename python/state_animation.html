@@ -1,0 +1,786 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Process State Flow</title>
+  <style>
+    :root {
+      --bg: #0f1624;
+      --panel: #121c2b;
+      --panel-2: #0f1a2c;
+      --text: #e6edf3;
+      --muted: #92a3b6;
+      --accent: #25c36b;
+      --accent-2: #4aa3ff;
+      --warning: #f7b73b;
+      --danger: #e35b5b;
+      --border: rgba(255, 255, 255, 0.08);
+      --node: #1a2536;
+      --node-outline: #2b3a52;
+      --new: #9aa8b3;
+      --ready: #4aa3ff;
+      --running: #25c36b;
+      --blocked: #f7b73b;
+      --terminated: #e35b5b;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: "Space Grotesk", "Segoe UI", sans-serif;
+      background:
+        radial-gradient(1000px 600px at 20% 10%, #182338, #0f1624 70%),
+        radial-gradient(800px 500px at 80% 90%, #16223a, #0f1624 70%);
+      color: var(--text);
+    }
+
+    header {
+      padding: 22px 28px 6px 28px;
+    }
+
+    header h1 {
+      margin: 0 0 6px 0;
+      font-family: "DM Serif Display", "Times New Roman", serif;
+      font-size: 26px;
+      letter-spacing: 0.6px;
+    }
+
+    header p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 320px 1fr 280px;
+      gap: 16px;
+      padding: 12px 28px 28px 28px;
+    }
+
+    .panel {
+      background: linear-gradient(180deg, #121c2b 0%, #0f1a2c 100%);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.25);
+      overflow: visible;
+    }
+
+    .stack { display: grid; gap: 12px; }
+
+    label {
+      display: block;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+
+    select, input[type="range"], input[type="number"] {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #0f1c2f;
+      color: var(--text);
+      font-size: 13px;
+    }
+
+    button {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--accent);
+      color: #07120a;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    button.secondary {
+      background: #0f2232;
+      color: var(--text);
+    }
+
+    .row { display: flex; gap: 8px; }
+
+    .legend {
+      display: grid;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .legend span {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .swatch {
+      width: 14px;
+      height: 14px;
+      border-radius: 4px;
+      border: 1px solid rgba(0,0,0,0.2);
+    }
+
+    canvas {
+      width: 100%;
+      height: 380px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: #0b1320;
+    }
+
+    #timelineCanvas { height: 320px; }
+
+    .timeline-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 6px;
+    }
+
+    .timeline-legend span {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: rgba(15, 26, 44, 0.8);
+    }
+
+    .note {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .metric-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .metric {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px;
+      background: #0f1a2c;
+    }
+
+    .metric h3 {
+      margin: 0 0 6px 0;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--muted);
+    }
+
+    .metric span {
+      font-size: 18px;
+      font-weight: bold;
+      color: var(--accent);
+    }
+
+    @media (max-width: 1100px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Process State Flow</h1>
+    <p>Watch each job move through NEW, READY, RUNNING, BLOCKED, TERMINATED in real time.</p>
+  </header>
+
+  <div class="layout">
+    <aside class="panel stack">
+      <div>
+        <label for="algoSelect">Algorithm</label>
+        <select id="algoSelect"></select>
+      </div>
+      <div>
+        <label for="jobLimit">Jobs to display</label>
+        <input id="jobLimit" type="number" min="3" max="20" value="8" />
+      </div>
+      <div>
+        <label for="windowRange">Timeline window (ms)</label>
+        <input id="windowRange" type="range" min="20" max="200" value="80" step="5" />
+      </div>
+      <div>
+        <label>Playback</label>
+        <div class="row">
+          <button id="playPause">Play</button>
+          <select id="speedSelect">
+            <option value="0.25">0.25x</option>
+            <option value="0.5">0.5x</option>
+            <option value="1" selected>1x</option>
+            <option value="2">2x</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="panel stack">
+        <strong>Blocking simulation</strong>
+        <div>
+          <label for="blockProb">Block probability per gap</label>
+          <input id="blockProb" type="range" min="0" max="1" step="0.05" value="0.35" />
+        </div>
+        <div class="row">
+          <div style="flex:1">
+            <label for="blockMin">Block min (ms)</label>
+            <input id="blockMin" type="number" min="1" max="50" value="3" />
+          </div>
+          <div style="flex:1">
+            <label for="blockMax">Block max (ms)</label>
+            <input id="blockMax" type="number" min="1" max="80" value="8" />
+          </div>
+        </div>
+        <div>
+          <label for="blockSeed">Block RNG seed</label>
+          <input id="blockSeed" type="number" min="1" max="9999" value="7" />
+        </div>
+        <button id="rebuild" class="secondary">Rebuild States</button>
+        <p class="note">Blocked intervals are simulated inside idle gaps between runs.</p>
+      </div>
+
+      <div class="panel">
+        <strong>Legend</strong>
+        <div class="legend">
+          <span><i class="swatch" style="background:var(--new)"></i> NEW</span>
+          <span><i class="swatch" style="background:var(--ready)"></i> READY</span>
+          <span><i class="swatch" style="background:var(--running)"></i> RUNNING</span>
+          <span><i class="swatch" style="background:var(--blocked)"></i> WAITING</span>
+          <span><i class="swatch" style="background:var(--terminated)"></i> TERMINATED</span>
+        </div>
+      </div>
+    </aside>
+
+    <main class="panel stack">
+      <canvas id="diagramCanvas" width="1200" height="380"></canvas>
+      <canvas id="timelineCanvas" width="1200" height="320"></canvas>
+      <div class="timeline-legend">
+        <span><i class="swatch" style="background:var(--new)"></i> NEW</span>
+        <span><i class="swatch" style="background:var(--ready)"></i> READY</span>
+        <span><i class="swatch" style="background:var(--running)"></i> RUNNING</span>
+        <span><i class="swatch" style="background:var(--blocked)"></i> WAITING</span>
+        <span><i class="swatch" style="background:var(--terminated)"></i> TERMINATED</span>
+      </div>
+      <p class="note" id="timelineNote"></p>
+    </main>
+
+    <aside class="panel stack">
+      <div class="panel metric-grid" id="liveMetrics"></div>
+      <div class="panel">
+        <strong>Job Metrics (live)</strong>
+        <p class="note">Arrival, runtime, and I/O time reflect the current state model.</p>
+        <table id="jobMetrics" style="width:100%;border-collapse:collapse;font-size:12px;margin-top:8px;">
+          <thead>
+            <tr>
+              <th style="text-align:left;padding:6px;border-bottom:1px solid var(--border);">Job</th>
+              <th style="text-align:left;padding:6px;border-bottom:1px solid var(--border);">Arrival</th>
+              <th style="text-align:left;padding:6px;border-bottom:1px solid var(--border);">Runtime</th>
+              <th style="text-align:left;padding:6px;border-bottom:1px solid var(--border);">I/O</th>
+              <th style="text-align:left;padding:6px;border-bottom:1px solid var(--border);">Finish</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="panel">
+        <strong>Notes</strong>
+        <p class="note">
+          Each dot is a job. Dots glide between states when their state changes.
+          The lower strip shows the time-evolving state sequence for each job.
+        </p>
+      </div>
+    </aside>
+  </div>
+
+  <script>
+    const STATE = { NEW: 0, READY: 1, RUNNING: 2, WAITING: 3, TERMINATED: 4 };
+    const STATE_COLOR = {
+      0: "#9aa8b3",
+      1: "#4aa3ff",
+      2: "#25c36b",
+      3: "#f7b73b",
+      4: "#e35b5b",
+    };
+
+    const state = {
+      results: [],
+      current: null,
+      playing: false,
+      currentTime: 0,
+      lastFrame: 0,
+      timelines: [],
+      jobs: [],
+      totalTime: 0,
+      jobMeta: [],
+    };
+
+    function fmt(value, digits = 2) {
+      if (value === null || value === undefined) return "-";
+      return Number(value).toFixed(digits);
+    }
+
+    function lcg(seed) {
+      let s = seed % 2147483647;
+      if (s <= 0) s += 2147483646;
+      return function() {
+        s = (s * 48271) % 2147483647;
+        return (s - 1) / 2147483646;
+      };
+    }
+
+    function buildRunIntervals(result, jobId) {
+      const intervals = [];
+      let start = null;
+      for (const ev of result.events) {
+        if (ev.task_id === jobId) {
+          if (start === null) start = ev.time;
+        } else if (start !== null) {
+          intervals.push([start, ev.time]);
+          start = null;
+        }
+      }
+      if (start !== null) intervals.push([start, result.total_time]);
+      return intervals;
+    }
+
+    function buildBlockedIntervals(job, runIntervals, rng, prob, minDur, maxDur) {
+      const intervals = [];
+      const gaps = [];
+      let last = job.arrival_time;
+      runIntervals.forEach(([s, e]) => {
+        if (s > last) gaps.push([last, s]);
+        last = e;
+      });
+      if (job.finish_time !== -1 && job.finish_time > last) {
+        gaps.push([last, job.finish_time]);
+      }
+
+      for (const [gStart, gEnd] of gaps) {
+        const len = gEnd - gStart;
+        if (len <= 0) continue;
+        if (rng() > prob) continue;
+        const dur = Math.min(len, Math.max(minDur,
+          Math.floor(rng() * (maxDur - minDur + 1)) + minDur));
+        intervals.push([gStart, gStart + dur]);
+      }
+      return intervals;
+    }
+
+    function buildTimeline(job, runIntervals, blockedIntervals, totalTime) {
+      const timeline = new Array(totalTime).fill(STATE.NEW);
+      const running = new Array(totalTime).fill(false);
+      const blocked = new Array(totalTime).fill(false);
+
+      runIntervals.forEach(([s, e]) => {
+        for (let t = s; t < e && t < totalTime; t++) running[t] = true;
+      });
+      blockedIntervals.forEach(([s, e]) => {
+        for (let t = s; t < e && t < totalTime; t++) blocked[t] = true;
+      });
+
+      for (let t = 0; t < totalTime; t++) {
+        if (t < job.arrival_time) {
+          timeline[t] = STATE.NEW;
+        } else if (job.finish_time !== -1 && t >= job.finish_time) {
+          timeline[t] = STATE.TERMINATED;
+        } else if (running[t]) {
+          timeline[t] = STATE.RUNNING;
+        } else if (blocked[t]) {
+          timeline[t] = STATE.WAITING;
+        } else {
+          timeline[t] = STATE.READY;
+        }
+      }
+      return timeline;
+    }
+
+    function rebuildStateModel() {
+      const jobLimit = Number(document.getElementById("jobLimit").value);
+      const prob = Number(document.getElementById("blockProb").value);
+      const minDur = Number(document.getElementById("blockMin").value);
+      const maxDur = Math.max(minDur, Number(document.getElementById("blockMax").value));
+      const seed = Number(document.getElementById("blockSeed").value) || 7;
+      const rng = lcg(seed);
+
+      state.jobs = state.current.tasks.slice(0, jobLimit);
+      state.totalTime = state.current.total_time;
+      state.timelines = state.jobs.map((job) => {
+        const runs = buildRunIntervals(state.current, job.id);
+        const blocked = buildBlockedIntervals(job, runs, rng, prob, minDur, maxDur);
+        const timeline = buildTimeline(job, runs, blocked, state.totalTime);
+        const runTime = runs.reduce((sum, [s, e]) => sum + (e - s), 0);
+        const ioTime = blocked.reduce((sum, [s, e]) => sum + (e - s), 0);
+        return { timeline, runs, blocked, runTime, ioTime };
+      });
+
+      state.jobMeta = state.jobs.map(() => ({
+        lastState: STATE.NEW,
+        changeTime: 0,
+        pos: { x: 0, y: 0 },
+      }));
+    }
+
+    function nodePositions(width, height) {
+      return {
+        [STATE.NEW]: { x: 0.12 * width, y: 0.28 * height },
+        [STATE.READY]: { x: 0.38 * width, y: 0.40 * height },
+        [STATE.RUNNING]: { x: 0.68 * width, y: 0.40 * height },
+        [STATE.WAITING]: { x: 0.38 * width, y: 0.68 * height },
+        [STATE.TERMINATED]: { x: 0.86 * width, y: 0.28 * height },
+      };
+    }
+
+    function drawArrow(ctx, from, to, color, label) {
+      const head = 10;
+      const angle = Math.atan2(to.y - from.y, to.x - from.x);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(from.x, from.y);
+      ctx.lineTo(to.x, to.y);
+      ctx.stroke();
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(to.x, to.y);
+      ctx.lineTo(to.x - head * Math.cos(angle - 0.4), to.y - head * Math.sin(angle - 0.4));
+      ctx.lineTo(to.x - head * Math.cos(angle + 0.4), to.y - head * Math.sin(angle + 0.4));
+      ctx.closePath();
+      ctx.fill();
+      if (label) {
+        const lx = (from.x + to.x) / 2;
+        const ly = (from.y + to.y) / 2;
+        ctx.fillStyle = "rgba(230,237,243,0.8)";
+        ctx.font = "11px Space Grotesk";
+        ctx.textAlign = "center";
+        ctx.fillText(label, lx, ly - 8);
+      }
+    }
+
+    function drawDiagram() {
+      const canvas = document.getElementById("diagramCanvas");
+      const ctx = canvas.getContext("2d");
+      const width = canvas.width;
+      const height = canvas.height;
+      const nodes = nodePositions(width, height);
+
+      ctx.clearRect(0, 0, width, height);
+      ctx.fillStyle = "#0b1320";
+      ctx.fillRect(0, 0, width, height);
+
+      const edgeColor = "rgba(255,255,255,0.15)";
+      drawArrow(ctx, nodes[STATE.NEW], nodes[STATE.READY], edgeColor, "admitted");
+      drawArrow(ctx, nodes[STATE.READY], nodes[STATE.RUNNING], edgeColor, "dispatch");
+      drawArrow(ctx, nodes[STATE.RUNNING], nodes[STATE.READY], edgeColor, "interrupt");
+      drawArrow(ctx, nodes[STATE.RUNNING], nodes[STATE.WAITING], edgeColor, "I/O wait");
+      drawArrow(ctx, nodes[STATE.WAITING], nodes[STATE.READY], edgeColor, "I/O done");
+      drawArrow(ctx, nodes[STATE.RUNNING], nodes[STATE.TERMINATED], edgeColor, "exit");
+
+      Object.entries(nodes).forEach(([key, pos]) => {
+        const st = Number(key);
+        ctx.fillStyle = "#1a2536";
+        ctx.strokeStyle = "#2b3a52";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(pos.x, pos.y, 32, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = STATE_COLOR[st];
+        ctx.beginPath();
+        ctx.arc(pos.x, pos.y, 26, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#0b1320";
+        ctx.font = "11px Space Grotesk";
+        ctx.textAlign = "center";
+        ctx.fillText(stateName(st), pos.x, pos.y + 4);
+      });
+
+      const now = Math.min(Math.floor(state.currentTime), state.totalTime - 1);
+      const runningJobs = [];
+      const readyJobs = [];
+      const waitingJobs = [];
+      const newJobs = [];
+      const terminatedJobs = [];
+      state.jobs.forEach((job, idx) => {
+        const timeline = state.timelines[idx].timeline;
+        const st = timeline[now] ?? STATE.NEW;
+        const meta = state.jobMeta[idx];
+        if (meta.lastState !== st) {
+          meta.lastState = st;
+          meta.changeTime = state.currentTime;
+          meta.pos = { x: nodes[st].x, y: nodes[st].y };
+        }
+        if (st === STATE.RUNNING) runningJobs.push(job);
+        if (st === STATE.READY) readyJobs.push(job);
+        if (st === STATE.WAITING) waitingJobs.push(job);
+        if (st === STATE.NEW) newJobs.push(job);
+        if (st === STATE.TERMINATED) terminatedJobs.push(job);
+      });
+
+      function drawQueueBox(pos, title, jobs, offsetY) {
+        const width = 240;
+        const height = 52;
+        const x = pos.x - width / 2;
+        const y = pos.y + offsetY;
+        ctx.fillStyle = "rgba(15,22,36,0.85)";
+        ctx.fillRect(x, y, width, height);
+        ctx.strokeStyle = "rgba(255,255,255,0.15)";
+        ctx.strokeRect(x, y, width, height);
+        ctx.fillStyle = "#e6edf3";
+        ctx.font = "11px Space Grotesk";
+        ctx.textAlign = "left";
+        const list = jobs.length > 0 ? jobs.map((j) => `Job${j.id + 1}`).join(", ") : "(empty)";
+        ctx.fillText(`${title}:`, x + 8, y + 18);
+        ctx.fillStyle = "#92a3b6";
+        ctx.fillText(list, x + 8, y + 36);
+      }
+
+      drawQueueBox(nodes[STATE.NEW], "New", newJobs, -70);
+      drawQueueBox(nodes[STATE.READY], "Ready Queue", readyJobs, 50);
+      drawQueueBox(nodes[STATE.WAITING], "Waiting", waitingJobs, 50);
+      drawQueueBox(nodes[STATE.TERMINATED], "Terminated", terminatedJobs, -70);
+
+      if (runningJobs.length > 0) {
+        const pos = nodes[STATE.RUNNING];
+        ctx.strokeStyle = "rgba(37,195,107,0.6)";
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.arc(pos.x, pos.y, 40, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = "#e6edf3";
+        ctx.font = "12px Space Grotesk";
+        ctx.textAlign = "left";
+        const label = runningJobs.length === 1
+          ? `CPU: Job${runningJobs[0].id + 1} (${runningJobs[0].name})`
+          : `CPU: ${runningJobs.length} jobs`; 
+        ctx.fillText(label, pos.x + 45, pos.y + 4);
+      }
+
+      state.jobs.forEach((job, idx) => {
+        const timeline = state.timelines[idx].timeline;
+        const st = timeline[now] ?? STATE.NEW;
+        const meta = state.jobMeta[idx];
+        const target = nodes[st];
+        const t = Math.min(1, (state.currentTime - meta.changeTime) / 2.5);
+        const x = meta.pos.x + (target.x - meta.pos.x) * t;
+        const y = meta.pos.y + (target.y - meta.pos.y) * t;
+        ctx.fillStyle = "rgba(255,255,255,0.9)";
+        ctx.beginPath();
+        ctx.arc(x, y, 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = STATE_COLOR[st];
+        ctx.beginPath();
+        ctx.arc(x, y, 4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#e6edf3";
+        ctx.font = "10px Space Grotesk";
+        ctx.textAlign = "center";
+        ctx.fillText(`Job${job.id + 1}`, x, y - 10);
+      });
+    }
+
+    function stateName(st) {
+      return ["NEW", "READY", "RUNNING", "WAITING", "TERMINATED"][st];
+    }
+
+    function renderTimeline() {
+      const canvas = document.getElementById("timelineCanvas");
+      const ctx = canvas.getContext("2d");
+      const width = canvas.width;
+      const height = canvas.height;
+      const windowSize = Number(document.getElementById("windowRange").value);
+      const now = Math.min(state.currentTime, state.totalTime);
+      const start = Math.max(0, Math.floor(now - windowSize));
+      const end = Math.min(state.totalTime, start + windowSize);
+      const rowHeight = height / Math.max(1, state.jobs.length);
+      const scale = width / Math.max(1, (end - start));
+
+      ctx.clearRect(0, 0, width, height);
+      ctx.fillStyle = "#0b1320";
+      ctx.fillRect(0, 0, width, height);
+
+      // Time axis ticks
+      ctx.strokeStyle = "rgba(255,255,255,0.08)";
+      ctx.lineWidth = 1;
+      ctx.font = "11px Space Grotesk";
+      ctx.fillStyle = "#92a3b6";
+      const tickCount = 6;
+
+      for (let i = 0; i <= tickCount; i++) {
+        const t = start + Math.floor((end - start) * (i / tickCount));
+
+        const x = (t - start) * scale;
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, height);
+        ctx.stroke();
+        ctx.fillText(`${t} ms`, x + 4, 12);
+      }
+
+      state.jobs.forEach((job, idx) => {
+        const y = idx * rowHeight;
+        const timeline = state.timelines[idx].timeline;
+        for (let t = start; t < end; t++) {
+          const st = timeline[t] ?? STATE.NEW;
+          ctx.fillStyle = STATE_COLOR[st];
+          ctx.fillRect((t - start) * scale, y + 3, scale + 1, rowHeight - 6);
+        }
+        ctx.fillStyle = "rgba(0,0,0,0.55)";
+        ctx.fillRect(0, y, 160, rowHeight);
+        ctx.fillStyle = "#e6edf3";
+        ctx.font = "12px Space Grotesk";
+        ctx.fillText(`Job${job.id + 1} (${job.name})`, 10, y + rowHeight - 8);
+      });
+
+      if (now >= start && now <= end) {
+        const x = (now - start) * scale;
+        ctx.strokeStyle = "#25c36b";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, height);
+        ctx.stroke();
+        ctx.fillStyle = "#25c36b";
+        ctx.fillText("NOW", x + 6, height - 8);
+      }
+
+      const note = document.getElementById("timelineNote");
+      note.textContent = `Algorithm: ${state.current.algorithm} | Window: ${start} ms to ${end} ms | Now: ${Math.floor(now)} ms`;
+    }
+
+    function renderLiveMetrics() {
+      const grid = document.getElementById("liveMetrics");
+      const now = Math.min(Math.floor(state.currentTime), state.totalTime - 1);
+      let newCount = 0, readyCount = 0, runningCount = 0, blockedCount = 0, termCount = 0;
+      state.timelines.forEach((entry) => {
+        const st = entry.timeline[Math.max(0, now)];
+        if (st === STATE.NEW) newCount++;
+        if (st === STATE.READY) readyCount++;
+        if (st === STATE.RUNNING) runningCount++;
+        if (st === STATE.WAITING) blockedCount++;
+        if (st === STATE.TERMINATED) termCount++;
+      });
+
+      grid.innerHTML = `
+        <div class="metric"><h3>Time</h3><span>${now} ms</span></div>
+        <div class="metric"><h3>Ready</h3><span>${readyCount}</span></div>
+        <div class="metric"><h3>Running</h3><span>${runningCount}</span></div>
+        <div class="metric"><h3>Waiting</h3><span>${blockedCount}</span></div>
+        <div class="metric"><h3>New</h3><span>${newCount}</span></div>
+        <div class="metric"><h3>Terminated</h3><span>${termCount}</span></div>
+      `;
+    }
+
+    function renderJobMetrics() {
+      const tbody = document.querySelector("#jobMetrics tbody");
+      const rows = state.jobs.map((job, idx) => {
+        const entry = state.timelines[idx];
+        const runtime = entry ? entry.runTime : 0;
+        const ioTime = entry ? entry.ioTime : 0;
+        const finish = job.finish_time === -1 ? "-" : `${job.finish_time} ms`;
+        return `
+          <tr>
+            <td style="padding:6px;border-bottom:1px solid var(--border);">Job${job.id + 1}</td>
+            <td style="padding:6px;border-bottom:1px solid var(--border);">${job.arrival_time} ms</td>
+            <td style="padding:6px;border-bottom:1px solid var(--border);">${runtime} ms</td>
+            <td style="padding:6px;border-bottom:1px solid var(--border);">${ioTime} ms</td>
+            <td style="padding:6px;border-bottom:1px solid var(--border);">${finish}</td>
+          </tr>
+        `;
+      }).join("");
+      tbody.innerHTML = rows;
+    }
+
+    function updateUI() {
+      drawDiagram();
+      renderTimeline();
+      renderLiveMetrics();
+      renderJobMetrics();
+    }
+
+    function tickPlayback(ts) {
+      if (!state.playing) return;
+      if (!state.lastFrame) state.lastFrame = ts;
+      const delta = (ts - state.lastFrame) / 1000;
+      state.lastFrame = ts;
+      const speed = Number(document.getElementById("speedSelect").value);
+      state.currentTime += delta * speed * 10;
+      if (state.currentTime > state.totalTime) {
+        state.currentTime = state.totalTime;
+        state.playing = false;
+        document.getElementById("playPause").textContent = "Play";
+      }
+      updateUI();
+      requestAnimationFrame(tickPlayback);
+    }
+
+    function setupControls() {
+      const select = document.getElementById("algoSelect");
+      select.innerHTML = "";
+      state.results.forEach((r) => {
+        const opt = document.createElement("option");
+        opt.value = r.algorithm;
+        opt.textContent = r.algorithm;
+        select.appendChild(opt);
+      });
+
+      select.addEventListener("change", () => {
+        state.current = state.results.find((r) => r.algorithm === select.value);
+        state.currentTime = 0;
+        state.playing = false;
+        document.getElementById("playPause").textContent = "Play";
+        rebuildStateModel();
+        updateUI();
+      });
+
+      document.getElementById("playPause").addEventListener("click", () => {
+        state.playing = !state.playing;
+        state.lastFrame = 0;
+        document.getElementById("playPause").textContent = state.playing ? "Pause" : "Play";
+        if (state.playing) requestAnimationFrame(tickPlayback);
+      });
+
+      document.getElementById("speedSelect").addEventListener("change", () => {
+        if (state.playing) state.lastFrame = 0;
+      });
+
+      document.getElementById("windowRange").addEventListener("input", updateUI);
+      document.getElementById("jobLimit").addEventListener("change", () => {
+        rebuildStateModel();
+        updateUI();
+      });
+
+      document.getElementById("rebuild").addEventListener("click", () => {
+        rebuildStateModel();
+        updateUI();
+      });
+    }
+
+    async function loadData() {
+      const manifest = await fetch("../data/manifest.json").then((r) => r.json());
+      const files = manifest.results || [];
+      const loads = files.map((f) => fetch(`../data/${f}`).then((r) => r.json()));
+      state.results = await Promise.all(loads);
+      state.current = state.results[0];
+      rebuildStateModel();
+      setupControls();
+      updateUI();
+    }
+
+    loadData().catch((err) => {
+      document.body.innerHTML = `<p style='padding:30px'>Failed to load data: ${err}</p>`;
+    });
+  </script>
+</body>
+</html>
