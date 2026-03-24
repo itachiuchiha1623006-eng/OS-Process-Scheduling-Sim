@@ -1,0 +1,7 @@
+/python/.venv
+/.venv
+/build
+/data
+*.pyc
+__pycache__/
+.vscode/
