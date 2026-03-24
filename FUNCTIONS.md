@@ -112,28 +112,24 @@ Each class below implements a scheduling policy. All expose:
 - RMScheduler::schedule(...)
   - Sorts tasks by period to set fixed priorities.
   - Uses the RM schedulability bound to set r.schedulable.
-  - At each ms tick:
-    - Marks jobs that missed deadlines.
-    - Chooses the highest-priority ready job.
-    - Preempts if a higher priority job arrives.
-    - Emits one ScheduleEvent per tick.
-  - Computes metrics and returns results.
+  - Uses a priority queue (heap) to select the highest-priority ready job each tick.
+  - Marks missed deadlines, emits ScheduleEvent per tick, and computes metrics.
 
 - EDFScheduler::schedule(...)
   - Checks total utilization <= 1.0 for schedulability.
-  - At each tick, selects the ready job with earliest deadline.
+  - Uses a priority queue ordered by earliest deadline.
   - Preempts running jobs when a new earlier deadline appears.
   - Emits one ScheduleEvent per tick and computes metrics.
 
 - LLFScheduler::schedule(...)
   - Checks total utilization <= 1.0 for schedulability.
-  - Computes laxity = deadline - time - remaining for each job.
+  - Uses a priority queue ordered by smallest laxity.
   - Chooses smallest laxity each tick, preempting if needed.
   - Marks missed deadlines and builds the event timeline.
 
 - FPPScheduler::schedule(...)
   - Uses the pre-assigned fixed priority of each task.
-  - Preemptive: picks the best priority job every tick.
+  - Preemptive: uses a priority queue to pick the best job every tick.
   - Generates timeline events and metrics.
 
 - RRScheduler::schedule(...)
@@ -152,7 +148,8 @@ Each class below implements a scheduling policy. All expose:
   - Emits events and updates job completion metrics.
 
 - SRTFScheduler::schedule(...)
-  - Preemptive version of SJF, choosing the smallest remaining time each tick.
+  - Preemptive version of SJF.
+  - Uses a priority queue ordered by smallest remaining time each tick.
   - Emits events and updates job completion metrics.
 
 - HRRNScheduler::schedule(...)

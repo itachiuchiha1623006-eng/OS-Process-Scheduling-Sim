@@ -160,12 +160,11 @@ RTS_ARRIVAL_JITTER=2 RTS_WCET_OVERRUN=0.3 RTS_SEED=7 ./build/rts_scheduler 100
 
 ## Advanced data structures used
 
+- **std::priority_queue**: heap-based ready selection for preemptive schedulers (RM, EDF, LLF, FPP, SRTF).
 - **std::vector**: core container for tasks, jobs, and events.
 - **std::queue**: ready queue for Round Robin.
 - **std::unique_ptr**: polymorphic scheduler list without manual memory management.
 - **std::filesystem**: output directory detection and creation.
-
-There is no heap-based priority queue; the schedulers select the next job by scanning the job list each time unit.
 
 ## File and directory guide
 

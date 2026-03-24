@@ -80,8 +80,15 @@ ScheduleResult RMScheduler::schedule(std::vector<Task> base, int sim_duration) {
 
     auto jobs = generate_jobs(base, sim_duration);
 
-    int  current_job = -1;
-    bool running     = false;
+    struct RMCompare {
+        const std::vector<Task>* jobs;
+        bool operator()(int a, int b) const {
+            const auto& ja = (*jobs)[a];
+            const auto& jb = (*jobs)[b];
+            if (ja.priority != jb.priority) return ja.priority > jb.priority;
+            return ja.arrival_time > jb.arrival_time;
+        }
+    };
 
     for (int t = 0; t < sim_duration; ++t) {
        
@@ -93,34 +100,26 @@ ScheduleResult RMScheduler::schedule(std::vector<Task> base, int sim_duration) {
         }
 
         
-        int best = -1;
+        std::priority_queue<int, std::vector<int>, RMCompare> pq(RMCompare{&jobs});
         for (int i = 0; i < (int)jobs.size(); ++i) {
-            if (jobs[i].state == TaskState::READY && jobs[i].arrival_time <= t) {
-                if (best == -1 || jobs[i].priority < jobs[best].priority)
-                    best = i;
+            if ((jobs[i].state == TaskState::READY ||
+                 jobs[i].state == TaskState::RUNNING ||
+                 jobs[i].state == TaskState::PREEMPTED)
+                && jobs[i].arrival_time <= t) {
+                pq.push(i);
             }
         }
-
-  
-        if (running && current_job != -1 && best != -1 &&
-            jobs[best].priority < jobs[current_job].priority) {
-            jobs[current_job].state = TaskState::PREEMPTED;
-            running = false;
-        }
-        if (!running && best != -1 &&
-            (current_job == -1 || jobs[best].priority <= jobs[current_job].priority)) {
-            if (current_job == -1 || jobs[current_job].state != TaskState::RUNNING)
-                current_job = best;
-        }
-
-        current_job = best;
+        int best = pq.empty() ? -1 : pq.top();
+        for (int i = 0; i < (int)jobs.size(); ++i)
+            if (i != best && jobs[i].state == TaskState::RUNNING)
+                jobs[i].state = TaskState::PREEMPTED;
 
         ScheduleEvent ev;
         ev.time     = t;
         ev.duration = 1;
 
-        if (current_job != -1 && jobs[current_job].state != TaskState::MISSED_DEADLINE) {
-            auto& j = jobs[current_job];
+        if (best != -1 && jobs[best].state != TaskState::MISSED_DEADLINE) {
+            auto& j = jobs[best];
             if (j.start_time == -1) j.start_time = t;
             j.state = TaskState::RUNNING;
             j.remaining--;
@@ -132,14 +131,11 @@ ScheduleResult RMScheduler::schedule(std::vector<Task> base, int sim_duration) {
                 j.state        = TaskState::COMPLETED;
                 j.finish_time  = t + 1;
                 j.deadline_met = (j.finish_time <= j.deadline);
-                current_job    = -1;
-                running        = false;
             }
         } else {
             ev.task_id         = -1;
             ev.task_name       = "Idle";
             ev.deadline_missed = false;
-            current_job        = -1;
         }
         result.events.push_back(ev);
     }
@@ -161,6 +157,16 @@ ScheduleResult EDFScheduler::schedule(std::vector<Task> base, int sim_duration) 
 
     auto jobs = generate_jobs(base, sim_duration);
 
+    struct EDFCompare {
+        const std::vector<Task>* jobs;
+        bool operator()(int a, int b) const {
+            const auto& ja = (*jobs)[a];
+            const auto& jb = (*jobs)[b];
+            if (ja.deadline != jb.deadline) return ja.deadline > jb.deadline;
+            return ja.arrival_time > jb.arrival_time;
+        }
+    };
+
     for (int t = 0; t < sim_duration; ++t) {
         
         for (auto& j : jobs)
@@ -170,16 +176,16 @@ ScheduleResult EDFScheduler::schedule(std::vector<Task> base, int sim_duration) 
             }
 
       
-        int best = -1;
+        std::priority_queue<int, std::vector<int>, EDFCompare> pq(EDFCompare{&jobs});
         for (int i = 0; i < (int)jobs.size(); ++i) {
             if ((jobs[i].state == TaskState::READY ||
                  jobs[i].state == TaskState::RUNNING ||
                  jobs[i].state == TaskState::PREEMPTED)
                 && jobs[i].arrival_time <= t) {
-                if (best == -1 || jobs[i].deadline < jobs[best].deadline)
-                    best = i;
+                pq.push(i);
             }
         }
+        int best = pq.empty() ? -1 : pq.top();
 
        
         for (int i = 0; i < (int)jobs.size(); ++i)
@@ -229,6 +235,19 @@ ScheduleResult LLFScheduler::schedule(std::vector<Task> base, int sim_duration) 
 
     auto jobs = generate_jobs(base, sim_duration);
 
+    struct LLFCompare {
+        const std::vector<Task>* jobs;
+        int t;
+        bool operator()(int a, int b) const {
+            const auto& ja = (*jobs)[a];
+            const auto& jb = (*jobs)[b];
+            int la = ja.deadline - t - ja.remaining;
+            int lb = jb.deadline - t - jb.remaining;
+            if (la != lb) return la > lb;
+            return ja.arrival_time > jb.arrival_time;
+        }
+    };
+
     for (int t = 0; t < sim_duration; ++t) {
         for (auto& j : jobs)
             if ((j.state == TaskState::READY || j.state == TaskState::PREEMPTED)
@@ -238,17 +257,21 @@ ScheduleResult LLFScheduler::schedule(std::vector<Task> base, int sim_duration) 
             }
 
         // LLF: laxity = deadline − t − remaining
-        int best   = -1;
-        int minLax = std::numeric_limits<int>::max();
+        std::priority_queue<int, std::vector<int>, LLFCompare>
+            pq(LLFCompare{&jobs, t});
         for (int i = 0; i < (int)jobs.size(); ++i) {
             auto& j = jobs[i];
             if ((j.state == TaskState::READY ||
                  j.state == TaskState::RUNNING ||
                  j.state == TaskState::PREEMPTED)
                 && j.arrival_time <= t) {
-                int lax = j.deadline - t - j.remaining;
-                if (lax < minLax) { minLax = lax; best = i; }
+                pq.push(i);
             }
+        }
+        int best = pq.empty() ? -1 : pq.top();
+        int minLax = std::numeric_limits<int>::max();
+        if (best != -1) {
+            minLax = jobs[best].deadline - t - jobs[best].remaining;
         }
 
         for (int i = 0; i < (int)jobs.size(); ++i)
@@ -296,6 +319,16 @@ ScheduleResult FPPScheduler::schedule(std::vector<Task> base, int sim_duration) 
 
     auto jobs = generate_jobs(base, sim_duration);
 
+    struct FPPCompare {
+        const std::vector<Task>* jobs;
+        bool operator()(int a, int b) const {
+            const auto& ja = (*jobs)[a];
+            const auto& jb = (*jobs)[b];
+            if (ja.priority != jb.priority) return ja.priority > jb.priority;
+            return ja.arrival_time > jb.arrival_time;
+        }
+    };
+
     for (int t = 0; t < sim_duration; ++t) {
         for (auto& j : jobs)
             if ((j.state == TaskState::READY || j.state == TaskState::PREEMPTED)
@@ -304,17 +337,17 @@ ScheduleResult FPPScheduler::schedule(std::vector<Task> base, int sim_duration) 
                 j.deadline_met = false;
             }
 
-        int best = -1;
+        std::priority_queue<int, std::vector<int>, FPPCompare> pq(FPPCompare{&jobs});
         for (int i = 0; i < (int)jobs.size(); ++i) {
             auto& j = jobs[i];
             if ((j.state == TaskState::READY ||
                  j.state == TaskState::RUNNING ||
                  j.state == TaskState::PREEMPTED)
                 && j.arrival_time <= t) {
-                if (best == -1 || j.priority < jobs[best].priority)
-                    best = i;
+                pq.push(i);
             }
         }
+        int best = pq.empty() ? -1 : pq.top();
 
         for (int i = 0; i < (int)jobs.size(); ++i)
             if (i != best && jobs[i].state == TaskState::RUNNING)
@@ -550,6 +583,16 @@ ScheduleResult SRTFScheduler::schedule(std::vector<Task> base, int sim_duration)
 
     auto jobs = generate_jobs(base, sim_duration);
 
+    struct SRTFCompare {
+        const std::vector<Task>* jobs;
+        bool operator()(int a, int b) const {
+            const auto& ja = (*jobs)[a];
+            const auto& jb = (*jobs)[b];
+            if (ja.remaining != jb.remaining) return ja.remaining > jb.remaining;
+            return ja.arrival_time > jb.arrival_time;
+        }
+    };
+
     for (int t = 0; t < sim_duration; ++t) {
         for (auto& j : jobs)
             if ((j.state == TaskState::READY || j.state == TaskState::PREEMPTED)
@@ -558,20 +601,17 @@ ScheduleResult SRTFScheduler::schedule(std::vector<Task> base, int sim_duration)
                 j.deadline_met = false;
             }
 
-        int best = -1;
+        std::priority_queue<int, std::vector<int>, SRTFCompare> pq(SRTFCompare{&jobs});
         for (int i = 0; i < (int)jobs.size(); ++i) {
             auto& j = jobs[i];
             if ((j.state == TaskState::READY ||
                  j.state == TaskState::RUNNING ||
                  j.state == TaskState::PREEMPTED)
                 && j.arrival_time <= t) {
-                if (best == -1 || j.remaining < jobs[best].remaining ||
-                    (j.remaining == jobs[best].remaining &&
-                     j.arrival_time < jobs[best].arrival_time)) {
-                    best = i;
-                }
+                pq.push(i);
             }
         }
+        int best = pq.empty() ? -1 : pq.top();
 
         for (int i = 0; i < (int)jobs.size(); ++i)
             if (i != best && jobs[i].state == TaskState::RUNNING)

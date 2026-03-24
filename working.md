@@ -34,6 +34,10 @@ This document explains the purpose of each file that contains the core business 
 - src/algorithms.cpp
   - Implements all scheduling algorithms.
   - Converts periodic tasks into concrete jobs using generate_jobs().
+  - Preemptive schedulers use a heap-based ready selection with std::priority_queue.
+  - Why this helps: a priority queue gives $O(\log n)$ selection for the next job
+    instead of scanning all ready jobs each tick, which is a more advanced and
+    scalable scheduling approach.
   - Supports optional dynamic pressure via env vars:
     - RTS_ARRIVAL_JITTER (ms)
     - RTS_WCET_OVERRUN (fraction)
