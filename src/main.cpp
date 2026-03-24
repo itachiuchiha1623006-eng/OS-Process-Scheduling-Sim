@@ -56,6 +56,10 @@ int main(int argc, char* argv[]) {
     schedulers.push_back(std::make_unique<LLFScheduler>());
     schedulers.push_back(std::make_unique<FPPScheduler>());
     schedulers.push_back(std::make_unique<RRScheduler>(2));  
+    schedulers.push_back(std::make_unique<FCFSScheduler>());
+    schedulers.push_back(std::make_unique<SJFScheduler>());
+    schedulers.push_back(std::make_unique<SRTFScheduler>());
+    schedulers.push_back(std::make_unique<HRRNScheduler>());
 
  
     namespace fs = std::filesystem;
@@ -73,6 +77,7 @@ int main(int argc, char* argv[]) {
         std::cerr << "[WARN] Could not create output dir: " << out_dir << "\n";
     }
 
+    std::vector<std::string> json_paths;
     bool first = true;
     for (auto& sched : schedulers) {
         auto result = sched->schedule(tasks, sim_duration);
@@ -89,11 +94,29 @@ int main(int argc, char* argv[]) {
         while (!safe_name.empty() && safe_name.back() == '_')
             safe_name.pop_back();
 
-        export_json(result, out_dir + "/" + safe_name + ".json");
+        std::string json_path = out_dir + "/" + safe_name + ".json";
+        export_json(result, json_path);
+        json_paths.push_back(json_path);
 
     
         export_csv_row(result, out_dir + "/comparison.csv", first);
         first = false;
+    }
+
+    // Write a simple manifest for the HTML dashboard.
+    {
+        std::ofstream mf(out_dir + "/manifest.json");
+        if (mf) {
+            mf << "{\n  \"results\": [\n";
+            for (size_t i = 0; i < json_paths.size(); ++i) {
+                mf << "    \"" << json_paths[i].substr(out_dir.size() + 1) << "\"";
+                if (i + 1 < json_paths.size()) mf << ",";
+                mf << "\n";
+            }
+            mf << "  ]\n}\n";
+        } else {
+            std::cerr << "[WARN] Could not write manifest.json\n";
+        }
     }
 
     std::cout << "\n[Done] Results written to data/\n"

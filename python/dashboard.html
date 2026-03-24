@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Real-Time Scheduler Dashboard</title>
+  <style>
+    :root {
+      --bg: #f4f7f5;
+      --panel: #ffffff;
+      --text: #1f2a24;
+      --muted: #66736a;
+      --accent: #1b5e20;
+      --accent-2: #2e7d32;
+      --danger: #b71c1c;
+      --border: #dfe6e1;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: "Georgia", "Times New Roman", serif;
+      background: radial-gradient(circle at 10% 10%, #eef3f0, var(--bg));
+      color: var(--text);
+    }
+
+    header {
+      padding: 24px 28px 10px 28px;
+    }
+
+    header h1 {
+      margin: 0 0 6px 0;
+      font-size: 24px;
+      letter-spacing: 0.5px;
+    }
+
+    header p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: 320px 1fr;
+      gap: 18px;
+      padding: 18px 28px 28px 28px;
+    }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      box-shadow: 0 8px 20px rgba(11, 31, 18, 0.06);
+    }
+
+    .stack {
+      display: grid;
+      gap: 14px;
+    }
+
+    .controls label {
+      display: block;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+
+    select, input[type="range"] {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #fbfcfb;
+      font-size: 13px;
+    }
+
+    .metric-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .metric {
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: #fdfefc;
+    }
+
+    .metric h3 {
+      margin: 0 0 6px 0;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--muted);
+    }
+
+    .metric span {
+      font-size: 18px;
+      font-weight: bold;
+      color: var(--accent);
+    }
+
+    .metric .sub {
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .legend .swatch {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: #f9fbf9;
+    }
+
+    .gantt {
+      position: relative;
+    }
+
+    canvas {
+      width: 100%;
+      height: 240px;
+      border-radius: 12px;
+      background: #f8faf8;
+      border: 1px solid var(--border);
+    }
+
+    .note {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 6px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+
+    th, td {
+      border-bottom: 1px solid var(--border);
+      padding: 6px 8px;
+      text-align: left;
+    }
+
+    th {
+      color: var(--muted);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 2px 6px;
+      border-radius: 10px;
+      background: #f1f5f2;
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    .danger {
+      color: var(--danger);
+      font-weight: bold;
+    }
+
+    .comparison {
+      max-height: 280px;
+      overflow: auto;
+    }
+
+    @media (max-width: 960px) {
+      .layout {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Real-Time Scheduler Dashboard</h1>
+    <p>Interactive overview of scheduling results. Select an algorithm to explore its timeline and metrics.</p>
+  </header>
+
+  <div class="layout">
+    <aside class="panel stack">
+      <div class="controls">
+        <label for="algoSelect">Algorithm</label>
+        <select id="algoSelect"></select>
+      </div>
+
+      <div class="controls">
+        <label for="startRange">Start (ms)</label>
+        <input id="startRange" type="range" min="0" max="100" value="0" step="1" />
+      </div>
+
+      <div class="controls">
+        <label for="windowRange">Window (ms)</label>
+        <input id="windowRange" type="range" min="10" max="200" value="100" step="5" />
+      </div>
+
+      <div class="panel metric-grid" id="metricGrid"></div>
+
+      <div class="panel">
+        <strong>What you are seeing</strong>
+        <p class="note">
+          Each colored block represents one unit of execution for a task. Red outlines indicate a deadline miss.
+          The metrics summarize schedulability, utilization, miss rate, response time, and waiting time.
+        </p>
+      </div>
+
+      <div class="panel comparison">
+        <strong>Algorithm comparison</strong>
+        <table id="comparisonTable"></table>
+      </div>
+    </aside>
+
+    <main class="panel stack">
+      <div class="gantt">
+        <canvas id="ganttCanvas" width="1200" height="240"></canvas>
+        <div class="note" id="ganttNote"></div>
+      </div>
+
+      <div class="panel">
+        <strong>Task colors</strong>
+        <div class="legend" id="taskLegend"></div>
+      </div>
+
+      <div class="panel">
+        <strong>First 15 jobs</strong>
+        <table id="jobTable"></table>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    const TASK_COLORS = {
+      "T1": "#4CAF50",
+      "T2": "#2196F3",
+      "T3": "#FF9800",
+      "T4": "#E91E63",
+      "T5": "#9C27B0",
+      "Idle": "#ECEFF1",
+    };
+
+    const state = {
+      results: [],
+      current: null,
+    };
+
+    function taskColor(name) {
+      for (const key of Object.keys(TASK_COLORS)) {
+        if (name.includes(key)) return TASK_COLORS[key];
+      }
+      return "#78909C";
+    }
+
+    function fmt(value, digits = 2) {
+      if (value === null || value === undefined) return "-";
+      return Number(value).toFixed(digits);
+    }
+
+    function buildLegend() {
+      const legend = document.getElementById("taskLegend");
+      legend.innerHTML = "";
+      Object.entries(TASK_COLORS).forEach(([name, color]) => {
+        const item = document.createElement("div");
+        item.className = "swatch";
+        item.innerHTML = `<span style="width:12px;height:12px;border-radius:3px;background:${color};display:inline-block"></span>${name}`;
+        legend.appendChild(item);
+      });
+      const miss = document.createElement("div");
+      miss.className = "swatch";
+      miss.innerHTML = `<span style="width:12px;height:12px;border-radius:3px;border:2px solid ${TASK_COLORS.T4};display:inline-block"></span>Deadline miss`;
+      legend.appendChild(miss);
+    }
+
+    function renderMetrics(result) {
+      const grid = document.getElementById("metricGrid");
+      grid.innerHTML = "";
+      const metrics = [
+        { label: "Schedulable", value: result.schedulable ? "YES" : "NO" },
+        { label: "CPU Utilization", value: `${fmt(result.cpu_utilization)}%` },
+        { label: "Miss Rate", value: `${fmt(result.deadline_miss_rate)}%` },
+        { label: "Avg Response", value: `${fmt(result.avg_response_time)} ms` },
+        { label: "Avg Waiting", value: `${fmt(result.avg_waiting_time)} ms` },
+        { label: "Total Time", value: `${result.total_time} ms` },
+      ];
+      metrics.forEach((m) => {
+        const card = document.createElement("div");
+        card.className = "metric";
+        card.innerHTML = `<h3>${m.label}</h3><span>${m.value}</span>`;
+        grid.appendChild(card);
+      });
+    }
+
+    function renderJobs(result) {
+      const table = document.getElementById("jobTable");
+      const rows = result.tasks.slice(0, 15).map((t) => {
+        const met = t.deadline_met ? "YES" : "NO";
+        const metClass = t.deadline_met ? "" : "danger";
+        return `
+          <tr>
+            <td>${t.id}</td>
+            <td>${t.name}</td>
+            <td>${t.arrival_time}</td>
+            <td>${t.finish_time}</td>
+            <td>${t.response_time}</td>
+            <td class="${metClass}">${met}</td>
+          </tr>
+        `;
+      }).join("");
+
+      table.innerHTML = `
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Name</th>
+            <th>Arrive</th>
+            <th>Finish</th>
+            <th>RT</th>
+            <th>Met?</th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      `;
+    }
+
+    function renderComparison() {
+      const table = document.getElementById("comparisonTable");
+      const rows = state.results.map((r) => {
+        return `
+          <tr>
+            <td>${r.algorithm}</td>
+            <td>${fmt(r.cpu_utilization)}%</td>
+            <td>${fmt(r.deadline_miss_rate)}%</td>
+            <td>${fmt(r.avg_response_time)} ms</td>
+            <td>${fmt(r.avg_waiting_time)} ms</td>
+          </tr>
+        `;
+      }).join("");
+
+      table.innerHTML = `
+        <thead>
+          <tr>
+            <th>Algorithm</th>
+            <th>CPU</th>
+            <th>Miss</th>
+            <th>Resp</th>
+            <th>Wait</th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      `;
+    }
+
+    function renderGantt(result) {
+      const canvas = document.getElementById("ganttCanvas");
+      const ctx = canvas.getContext("2d");
+      const start = Number(document.getElementById("startRange").value);
+      const windowSize = Number(document.getElementById("windowRange").value);
+      const end = start + windowSize;
+      const events = result.events.filter((e) => e.time + e.duration > start && e.time < end);
+      const height = canvas.height;
+      const width = canvas.width;
+
+      ctx.clearRect(0, 0, width, height);
+      ctx.fillStyle = "#f8faf8";
+      ctx.fillRect(0, 0, width, height);
+
+      ctx.strokeStyle = "#d1dad3";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, height / 2);
+      ctx.lineTo(width, height / 2);
+      ctx.stroke();
+
+      const scale = width / windowSize;
+      events.forEach((ev) => {
+        const x = (Math.max(ev.time, start) - start) * scale;
+        const w = Math.max(1, Math.min(ev.time + ev.duration, end) - Math.max(ev.time, start)) * scale;
+        const color = taskColor(ev.task_name);
+        ctx.fillStyle = color;
+        ctx.fillRect(x, height * 0.12, w, height * 0.76);
+        if (ev.deadline_missed) {
+          ctx.strokeStyle = "#b71c1c";
+          ctx.lineWidth = 2;
+          ctx.strokeRect(x, height * 0.12, w, height * 0.76);
+        }
+      });
+
+      const note = document.getElementById("ganttNote");
+      note.textContent = `Showing ${start} ms to ${end} ms for ${result.algorithm}`;
+    }
+
+    function updateUI() {
+      const result = state.current;
+      if (!result) return;
+      renderMetrics(result);
+      renderJobs(result);
+      renderGantt(result);
+    }
+
+    function setupControls() {
+      const select = document.getElementById("algoSelect");
+      select.innerHTML = "";
+      state.results.forEach((r) => {
+        const opt = document.createElement("option");
+        opt.value = r.algorithm;
+        opt.textContent = r.algorithm;
+        select.appendChild(opt);
+      });
+      select.addEventListener("change", () => {
+        state.current = state.results.find((r) => r.algorithm === select.value);
+        const maxStart = Math.max(0, state.current.total_time - 10);
+        const startRange = document.getElementById("startRange");
+        const windowRange = document.getElementById("windowRange");
+        startRange.max = String(maxStart);
+        startRange.value = "0";
+        windowRange.max = String(Math.min(200, state.current.total_time));
+        windowRange.value = String(Math.min(100, state.current.total_time));
+        updateUI();
+      });
+
+      document.getElementById("startRange").addEventListener("input", updateUI);
+      document.getElementById("windowRange").addEventListener("input", updateUI);
+
+      state.current = state.results[0];
+      select.value = state.current.algorithm;
+      const maxStart = Math.max(0, state.current.total_time - 10);
+      document.getElementById("startRange").max = String(maxStart);
+      document.getElementById("windowRange").max = String(Math.min(200, state.current.total_time));
+      updateUI();
+    }
+
+    async function loadData() {
+      const manifest = await fetch("../data/manifest.json").then((r) => r.json());
+      const files = manifest.results || [];
+      const loads = files.map((f) => fetch(`../data/${f}`).then((r) => r.json()));
+      state.results = await Promise.all(loads);
+      if (state.results.length === 0) {
+        document.body.innerHTML = "<p style='padding:30px'>No JSON files found. Run the simulator first.</p>";
+        return;
+      }
+      buildLegend();
+      renderComparison();
+      setupControls();
+    }
+
+    loadData().catch((err) => {
+      document.body.innerHTML = `<p style='padding:30px'>Failed to load data: ${err}</p>`;
+    });
+  </script>
+</body>
+</html>

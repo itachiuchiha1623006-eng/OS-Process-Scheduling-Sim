@@ -36,3 +36,27 @@ public:
 private:
     int quantum_;
 };
+
+class FCFSScheduler : public Scheduler {
+public:
+    ScheduleResult schedule(std::vector<Task> tasks, int sim_duration) override;
+    std::string name() const override { return "First Come First Served (FCFS)"; }
+};
+
+class SJFScheduler : public Scheduler {
+public:
+    ScheduleResult schedule(std::vector<Task> tasks, int sim_duration) override;
+    std::string name() const override { return "Shortest Job First (SJF)"; }
+};
+
+class SRTFScheduler : public Scheduler {
+public:
+    ScheduleResult schedule(std::vector<Task> tasks, int sim_duration) override;
+    std::string name() const override { return "Shortest Remaining Time First (SRTF)"; }
+};
+
+class HRRNScheduler : public Scheduler {
+public:
+    ScheduleResult schedule(std::vector<Task> tasks, int sim_duration) override;
+    std::string name() const override { return "Highest Response Ratio Next (HRRN)"; }
+};

@@ -62,6 +62,18 @@ Interactive viewer:
 python python/interactive_viewer.py
 ```
 
+HTML dashboard (browser-based):
+
+```bash
+python -m http.server --directory . 8000
+```
+
+Then open:
+
+```
+http://localhost:8000/python/dashboard.html
+```
+
 ## Key C++ components
 
 ### Data model
@@ -92,6 +104,14 @@ The base class provides:
   - Uses fixed priority as provided in tasks.
 - **Round Robin (RR)**
   - Time-sliced execution using a fixed quantum and a ready queue.
+- **First Come First Served (FCFS)**
+  - Chooses the earliest-arriving job; runs it to completion.
+- **Shortest Job First (SJF)**
+  - Chooses the smallest WCET among ready jobs; runs it to completion.
+- **Shortest Remaining Time First (SRTF)**
+  - Preemptive SJF that always runs the smallest remaining time.
+- **Highest Response Ratio Next (HRRN)**
+  - Chooses the job with the best response ratio $(wait + service) / service$.
 
 ### Export and reporting
 
@@ -121,6 +141,22 @@ Opens a GUI window with:
 - Algorithm selection (radio buttons)
 - Sliders for time window
 - Live stats sidebar
+
+## Dynamic task pressure (jitter/overrun)
+
+To make metrics more intense and variable, the simulator can inject arrival jitter
+and WCET overruns while generating jobs. These are controlled with environment
+variables:
+
+- `RTS_ARRIVAL_JITTER`: max arrival jitter in ms (e.g., 2 means [-2, +2]).
+- `RTS_WCET_OVERRUN`: max WCET overrun as a fraction (e.g., 0.25 = up to +25%).
+- `RTS_SEED`: RNG seed for reproducibility across algorithms.
+
+Example:
+
+```bash
+RTS_ARRIVAL_JITTER=2 RTS_WCET_OVERRUN=0.3 RTS_SEED=7 ./build/rts_scheduler 100
+```
 
 ## Advanced data structures used
 

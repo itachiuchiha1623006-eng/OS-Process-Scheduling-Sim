@@ -53,7 +53,11 @@ def load_results(data_dir: str) -> list[dict]:
     results = []
     for path in sorted(glob.glob(os.path.join(data_dir, "*.json"))):
         with open(path) as f:
-            results.append(json.load(f))
+            data = json.load(f)
+        # Skip non-result JSON files like manifest.json.
+        if "algorithm" not in data:
+            continue
+        results.append(data)
     return results
 
 def algo_color(algo: str) -> str:

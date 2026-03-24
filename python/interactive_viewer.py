@@ -131,6 +131,15 @@ def main():
     fig.suptitle("Interactive Real-Time Schedule Viewer", fontsize=13,
                  fontweight="bold", y=0.98)
 
+    # Quick legend to explain what the viewer shows.
+    fig.text(
+        0.04, 0.93,
+        "Timeline: colored blocks are task execution. Red borders mark deadline misses.\n"
+        "Stats: CPU Utilization, Miss Rate, Avg Response/Waiting, Simulation Length.\n"
+        "Controls: use sliders to change time window; radio buttons to switch algorithms; Reset to defaults.",
+        fontsize=8, color="#455A64", va="top"
+    )
+
     ax_gantt = fig.add_axes([0.04, 0.22, 0.70, 0.68])
     ax_stats = fig.add_axes([0.76, 0.10, 0.22, 0.85])
 
