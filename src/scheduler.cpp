@@ -35,4 +35,5 @@ void Scheduler::compute_metrics(ScheduleResult& r) {
                            ? 100.0 * missed / total_released : 0.0;
     r.avg_response_time  = count > 0 ? (double)total_rt / count : 0.0;
     r.avg_waiting_time   = count > 0 ? (double)total_wt / count : 0.0;
+    
 }

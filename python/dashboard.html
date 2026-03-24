@@ -70,6 +70,28 @@
       margin-bottom: 6px;
     }
 
+    .controls .row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .controls button {
+      flex: 1;
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--accent);
+      color: #fff;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    .controls button.secondary {
+      background: #eef3f0;
+      color: var(--text);
+    }
+
     select, input[type="range"] {
       width: 100%;
       padding: 8px 10px;
@@ -215,7 +237,22 @@
         <input id="windowRange" type="range" min="10" max="200" value="100" step="5" />
       </div>
 
+      <div class="controls">
+        <label>Playback</label>
+        <div class="row">
+          <button id="playPause">Play</button>
+          <select id="speedSelect">
+            <option value="1">1x</option>
+            <option value="2">2x</option>
+            <option value="4">4x</option>
+            <option value="8">8x</option>
+          </select>
+        </div>
+      </div>
+
       <div class="panel metric-grid" id="metricGrid"></div>
+
+      <div class="panel" id="liveMetrics"></div>
 
       <div class="panel">
         <strong>What you are seeing</strong>
@@ -262,6 +299,9 @@
     const state = {
       results: [],
       current: null,
+      playing: false,
+      currentTime: 0,
+      lastFrame: 0,
     };
 
     function taskColor(name) {
@@ -308,6 +348,39 @@
         card.innerHTML = `<h3>${m.label}</h3><span>${m.value}</span>`;
         grid.appendChild(card);
       });
+    }
+
+    function computeLiveMetrics(result, now) {
+      const released = result.tasks.filter((t) => t.arrival_time <= now).length;
+      const finished = result.tasks.filter(
+        (t) => t.finish_time !== -1 && t.finish_time <= now
+      ).length;
+      const missed = result.tasks.filter(
+        (t) => !t.deadline_met && t.deadline <= now && t.arrival_time <= now
+      ).length;
+      const busy = result.events
+        .filter((ev) => ev.time < now && ev.task_id !== -1)
+        .reduce((sum, ev) => sum + ev.duration, 0);
+      const util = now > 0 ? (100 * busy) / now : 0;
+      const missRate = released > 0 ? (100 * missed) / released : 0;
+      return { now, released, finished, missed, util, missRate };
+    }
+
+    function renderLiveMetrics(result) {
+      const box = document.getElementById("liveMetrics");
+      const now = Math.min(state.currentTime, result.total_time);
+      const live = computeLiveMetrics(result, now);
+      box.innerHTML = `
+        <strong>Live Snapshot</strong>
+        <p class="note">Current time: <span class="badge">${live.now} ms</span></p>
+        <div class="metric-grid">
+          <div class="metric"><h3>Released</h3><span>${live.released}</span></div>
+          <div class="metric"><h3>Finished</h3><span>${live.finished}</span></div>
+          <div class="metric"><h3>Missed</h3><span>${live.missed}</span></div>
+          <div class="metric"><h3>CPU Util</h3><span>${fmt(live.util)}%</span></div>
+        </div>
+        <p class="note">Miss rate so far: ${fmt(live.missRate)}%</p>
+      `;
     }
 
     function renderJobs(result) {
@@ -376,7 +449,10 @@
       const start = Number(document.getElementById("startRange").value);
       const windowSize = Number(document.getElementById("windowRange").value);
       const end = start + windowSize;
-      const events = result.events.filter((e) => e.time + e.duration > start && e.time < end);
+      const now = Math.min(state.currentTime, result.total_time);
+      const events = result.events.filter(
+        (e) => e.time + e.duration > start && e.time < end && e.time < now
+      );
       const height = canvas.height;
       const width = canvas.width;
 
@@ -405,8 +481,19 @@
         }
       });
 
+      // Current time cursor
+      if (now >= start && now <= end) {
+        const cursorX = (now - start) * scale;
+        ctx.strokeStyle = "#1b5e20";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(cursorX, 0);
+        ctx.lineTo(cursorX, height);
+        ctx.stroke();
+      }
+
       const note = document.getElementById("ganttNote");
-      note.textContent = `Showing ${start} ms to ${end} ms for ${result.algorithm}`;
+      note.textContent = `Showing ${start} ms to ${end} ms for ${result.algorithm} | Now: ${now} ms`;
     }
 
     function updateUI() {
@@ -415,6 +502,38 @@
       renderMetrics(result);
       renderJobs(result);
       renderGantt(result);
+      renderLiveMetrics(result);
+    }
+
+    function ensureCursorVisible() {
+      const startRange = document.getElementById("startRange");
+      const windowRange = document.getElementById("windowRange");
+      const start = Number(startRange.value);
+      const windowSize = Number(windowRange.value);
+      const end = start + windowSize;
+      if (state.currentTime < start) {
+        startRange.value = String(Math.max(0, Math.floor(state.currentTime)));
+      } else if (state.currentTime > end - 1) {
+        startRange.value = String(Math.max(0, Math.floor(state.currentTime - windowSize + 1)));
+      }
+    }
+
+    function tickPlayback(timestamp) {
+      if (!state.playing) return;
+      if (!state.lastFrame) state.lastFrame = timestamp;
+      const delta = (timestamp - state.lastFrame) / 1000;
+      state.lastFrame = timestamp;
+      const speed = Number(document.getElementById("speedSelect").value);
+      const advance = delta * speed * 50; // 50 ms per second at 1x
+      state.currentTime += advance;
+      if (state.currentTime > state.current.total_time) {
+        state.currentTime = state.current.total_time;
+        state.playing = false;
+        document.getElementById("playPause").textContent = "Play";
+      }
+      ensureCursorVisible();
+      updateUI();
+      requestAnimationFrame(tickPlayback);
     }
 
     function setupControls() {
@@ -435,17 +554,34 @@
         startRange.value = "0";
         windowRange.max = String(Math.min(200, state.current.total_time));
         windowRange.value = String(Math.min(100, state.current.total_time));
+        state.currentTime = 0;
+        state.playing = false;
+        document.getElementById("playPause").textContent = "Play";
         updateUI();
       });
 
       document.getElementById("startRange").addEventListener("input", updateUI);
       document.getElementById("windowRange").addEventListener("input", updateUI);
 
+      document.getElementById("playPause").addEventListener("click", () => {
+        state.playing = !state.playing;
+        state.lastFrame = 0;
+        document.getElementById("playPause").textContent = state.playing ? "Pause" : "Play";
+        if (state.playing) requestAnimationFrame(tickPlayback);
+      });
+
+      document.getElementById("speedSelect").addEventListener("change", () => {
+        if (state.playing) {
+          state.lastFrame = 0;
+        }
+      });
+
       state.current = state.results[0];
       select.value = state.current.algorithm;
       const maxStart = Math.max(0, state.current.total_time - 10);
       document.getElementById("startRange").max = String(maxStart);
       document.getElementById("windowRange").max = String(Math.min(200, state.current.total_time));
+      state.currentTime = 0;
       updateUI();
     }
 
